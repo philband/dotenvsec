@@ -74,6 +74,23 @@ func TestPrepareConnectedYubiKeysRejectsNoMatchingConnectedKey(t *testing.T) {
 	}
 }
 
+func TestPrepareConnectedYubiKeysMatchesLegacyRecipientFromPlugin060(t *testing.T) {
+	// age-plugin-yubikey 0.6.0 prints the age1tag recipient first and the
+	// age1yubikey recipient as "Legacy recipient", with a lowercase "r".
+	output := "#    Recipient: age1tag1aaaaaaaa\n" +
+		"# Legacy recipient: " + recipientA + "\n" +
+		identityA + "\n"
+	pluginDirectory := fakeYubiKeyPlugin(t, output)
+	prepared, err := PrepareConnectedYubiKeys(context.Background(), "", pluginDirectory, []string{recipientA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Cleanup()
+	if !strings.Contains(readFile(t, prepared.EffectivePath), identityA) {
+		t.Fatal("identity matched by its legacy recipient was not selected")
+	}
+}
+
 func pluginOutput() string {
 	return singlePluginOutput(recipientA, identityA) + singlePluginOutput(recipientB, identityB)
 }

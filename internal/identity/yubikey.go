@@ -125,28 +125,34 @@ func connectedIdentities(ctx context.Context, plugin, pluginPath string, allowed
 }
 
 func parseConnected(data []byte, allowed map[string]bool) ([]string, error) {
-	var currentRecipient string
+	// age-plugin-yubikey 0.6.0 lists each identity under two recipients:
+	// "Recipient: age1tag1..." and "Legacy recipient: age1yubikey1...".
+	// Collect every recipient of the block and match on any of them.
+	var blockRecipients []string
 	var identities []string
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "#") && strings.Contains(line, "Recipient:") {
-			_, value, _ := strings.Cut(line, "Recipient:")
-			currentRecipient = strings.TrimSpace(value)
+		if strings.HasPrefix(line, "#") {
+			if index := strings.Index(strings.ToLower(line), "recipient:"); index >= 0 {
+				blockRecipients = append(blockRecipients, strings.TrimSpace(line[index+len("recipient:"):]))
+			}
 			continue
 		}
 		if !strings.HasPrefix(line, yubiKeyIdentityPrefix) {
 			continue
 		}
-		if currentRecipient == "" {
+		if len(blockRecipients) == 0 {
 			return nil, errors.New("YubiKey identity discovery output lacks recipient metadata")
 		}
-		if allowed[currentRecipient] && !seen[line] {
-			identities = append(identities, line)
-			seen[line] = true
+		for _, recipient := range blockRecipients {
+			if allowed[recipient] && !seen[line] {
+				identities = append(identities, line)
+				seen[line] = true
+			}
 		}
-		currentRecipient = ""
+		blockRecipients = nil
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, errors.New("cannot parse YubiKey identity discovery output")
